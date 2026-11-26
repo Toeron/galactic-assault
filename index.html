@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en-us">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, user-scalable=no">
+  <title>GALACTIC ASSAULT</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #030308;
+      font-family: ui-monospace, "Cascadia Code", "Consolas", monospace;
+      color: #e8f4ff;
+      user-select: none;
+    }
+
+    #unity-fullscreen-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #030308;
+    }
+
+    #unity-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #030308;
+      outline: none;
+    }
+
+    #loading-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      background: radial-gradient(circle at 50% 45%, #0c0d24 0%, #030308 72%);
+      transition: opacity 0.35s ease;
+    }
+
+    #loading-overlay.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .brand-title {
+      font-size: clamp(2rem, 5vw, 3.6rem);
+      font-weight: 800;
+      letter-spacing: 0.22em;
+      color: #29e8ff;
+      text-shadow: 0 0 28px rgba(41, 232, 255, 0.55);
+      text-align: center;
+    }
+
+    .brand-sub {
+      font-size: 0.85rem;
+      letter-spacing: 0.35em;
+      color: #ff3844;
+      margin-top: -14px;
+    }
+
+    .progress-track {
+      width: min(420px, 76vw);
+      height: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(41, 232, 255, 0.25);
+    }
+
+    #progress-fill {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #0088ff, #29e8ff);
+      box-shadow: 0 0 14px rgba(41, 232, 255, 0.8);
+      transition: width 0.12s linear;
+    }
+
+    #progress-pct {
+      font-size: 0.8rem;
+      letter-spacing: 0.2em;
+      color: rgba(232, 244, 255, 0.65);
+    }
+
+    #fs-toggle {
+      position: fixed;
+      right: 16px;
+      bottom: 16px;
+      z-index: 10;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      color: #d8f6ff;
+      background: rgba(6, 10, 24, 0.65);
+      border: 1px solid rgba(41, 232, 255, 0.35);
+      border-radius: 6px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      opacity: 0.55;
+      transition: opacity 0.2s ease, border-color 0.2s ease;
+    }
+
+    #fs-toggle:hover {
+      opacity: 1;
+      border-color: #29e8ff;
+    }
+
+    :fullscreen #fs-toggle,
+    :-webkit-full-screen #fs-toggle {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="unity-fullscreen-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loading-overlay">
+      <div class="brand-title">GALACTIC ASSAULT</div>
+      <div class="brand-sub">INITIALIZING SYSTEMS</div>
+      <div class="progress-track">
+        <div id="progress-fill"></div>
+      </div>
+      <div id="progress-pct">0%</div>
+    </div>
+    <button id="fs-toggle" type="button" title="Toggle Fullscreen">FULLSCREEN</button>
+  </div>
+
+  <script>
+    const container = document.getElementById("unity-fullscreen-container");
+    const canvas = document.getElementById("unity-canvas");
+    const loadingOverlay = document.getElementById("loading-overlay");
+    const progressFill = document.getElementById("progress-fill");
+    const progressPct = document.getElementById("progress-pct");
+    const fsToggle = document.getElementById("fs-toggle");
+
+    const buildUrl = "Build";
+    const config = {
+      arguments: [],
+      dataUrl: buildUrl + "/WebApp.data",
+      frameworkUrl: buildUrl + "/WebApp.framework.js",
+      codeUrl: buildUrl + "/WebApp.wasm",
+      streamingAssetsUrl: "StreamingAssets",
+      fullscreenElementID: "unity-fullscreen-container",
+      companyName: "GalacticArcade",
+      productName: "Galactic Assault",
+      productVersion: "1.0",
+      matchWebGLToCanvasSize: true
+    };
+
+    let unityInstanceRef = null;
+    let autoFsAttempted = false;
+
+    function enterFullscreen() {
+      if (document.fullscreenElement || document.webkitFullscreenElement) return;
+      if (unityInstanceRef) {
+        try { unityInstanceRef.SetFullscreen(1); return; } catch (_) {}
+      }
+      const req = container.requestFullscreen || container.webkitRequestFullscreen;
+      if (req) req.call(container).catch(() => {});
+    }
+
+    fsToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      enterFullscreen();
+      canvas.focus();
+    });
+
+    // Browsers require a user gesture for OS fullscreen; trigger smoothly on first canvas click
+    canvas.addEventListener("pointerdown", () => {
+      canvas.focus();
+      if (!autoFsAttempted) {
+        autoFsAttempted = true;
+        enterFullscreen();
+      }
+    });
+
+    const script = document.createElement("script");
+    script.src = buildUrl + "/WebApp.loader.js";
+    script.onload = () => {
+      createUnityInstance(canvas, config, (progress) => {
+        const pct = Math.round(progress * 100);
+        progressFill.style.width = pct + "%";
+        progressPct.textContent = pct + "%";
+      }).then((unityInstance) => {
+        unityInstanceRef = unityInstance;
+        loadingOverlay.classList.add("hidden");
+        setTimeout(() => loadingOverlay.remove(), 400);
+        canvas.focus();
+      }).catch((message) => {
+        progressPct.textContent = "LOAD ERROR: " + message;
+      });
+    };
+    document.body.appendChild(script);
+  </script>
+</body>
+</html>
